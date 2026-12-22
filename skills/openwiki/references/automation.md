@@ -315,7 +315,7 @@ Two smaller differences from upstream's file. It has an `Exclude workflow change
 
 ### GitLab CI
 
-Include in `.gitlab-ci.yml` (set `ANTHROPIC_API_KEY` and `OPENWIKI_GITLAB_TOKEN` as CI/CD variables):
+Include in `.gitlab-ci.yml` (set `ANTHROPIC_API_KEY` and `OPENWIKI_GITLAB_TOKEN` as CI/CD variables). The push authenticates through an ephemeral credential helper (upstream 0.10.0, #600), so the token never lands in a remote URL, `.git/config`, or shell tracing; the Bitbucket recipe below uses the same pattern. **[adapted]** Upstream's Bitbucket example still embeds its token in the push URL.
 
 ```yaml
 openwiki_update:
@@ -357,7 +357,26 @@ openwiki_update:
       git add -- openwiki AGENTS.md
       if [ -e CLAUDE.md ]; then git add -- CLAUDE.md; fi
       git commit -m "docs: update OpenWiki"
-      git push "https://oauth2:${OPENWIKI_GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "$OPENWIKI_BRANCH"
+      # Configure OPENWIKI_GITLAB_TOKEN as a protected, masked CI/CD variable.
+      # Keep tracing disabled while the temporary helper can read the token,
+      # and leave it off: the curl call below passes the token as a header.
+      set +x
+      credential_helper="$(mktemp)"
+      trap 'rm -f "$credential_helper"' EXIT
+      chmod 700 "$credential_helper"
+      cat > "$credential_helper" <<'EOF'
+      #!/bin/sh
+      case "$1" in
+        get)
+          printf 'username=%s\n' oauth2
+          printf 'password=%s\n' "$OPENWIKI_GITLAB_TOKEN"
+          ;;
+      esac
+      EOF
+      git -c credential.helper= -c credential.helper="$credential_helper" \
+        push "https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "$OPENWIKI_BRANCH"
+      rm -f "$credential_helper"
+      trap - EXIT
       curl --fail --request POST \
         --header "PRIVATE-TOKEN: ${OPENWIKI_GITLAB_TOKEN}" \
         --form "source_branch=${OPENWIKI_BRANCH}" \
@@ -412,7 +431,25 @@ pipelines:
               git add -- openwiki AGENTS.md
               if [ -e CLAUDE.md ]; then git add -- CLAUDE.md; fi
               git commit -m "docs: update OpenWiki"
-              git push "https://x-token-auth:${OPENWIKI_BITBUCKET_TOKEN}@bitbucket.org/${BITBUCKET_WORKSPACE}/${BITBUCKET_REPO_SLUG}.git" "$OPENWIKI_BRANCH"
+              # Keep tracing disabled while the temporary helper can read the token,
+              # and leave it off: the curl call below passes the token as a header.
+              set +x
+              credential_helper="$(mktemp)"
+              trap 'rm -f "$credential_helper"' EXIT
+              chmod 700 "$credential_helper"
+              cat > "$credential_helper" <<'EOF'
+              #!/bin/sh
+              case "$1" in
+                get)
+                  printf 'username=%s\n' x-token-auth
+                  printf 'password=%s\n' "$OPENWIKI_BITBUCKET_TOKEN"
+                  ;;
+              esac
+              EOF
+              git -c credential.helper= -c credential.helper="$credential_helper" \
+                push "https://bitbucket.org/${BITBUCKET_WORKSPACE}/${BITBUCKET_REPO_SLUG}.git" "$OPENWIKI_BRANCH"
+              rm -f "$credential_helper"
+              trap - EXIT
               curl --fail --request POST \
                 --url "https://api.bitbucket.org/2.0/repositories/${BITBUCKET_WORKSPACE}/${BITBUCKET_REPO_SLUG}/pullrequests" \
                 --header "Authorization: Bearer ${OPENWIKI_BITBUCKET_TOKEN}" \

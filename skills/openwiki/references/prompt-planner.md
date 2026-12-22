@@ -85,6 +85,8 @@ Since 0.6.1 (#906), a conflicting second submission no longer aborts native gene
 
 **Submission limit** (upstream 0.7.3, #1075). The native planner allows at most five `submit_plan` calls per worker. **[adapted]** Count plan-record validation attempts, including rejected payloads, and stop after the first accepted plan. If five evaluations produce no accepted plan, fail planning without starting page work; use SKILL.md's failure/rollback handling rather than an unbounded correction loop.
 
+**Incomplete planner turns** (upstream 0.10.0, #1241, #1219). The native planner is reminded to call `submit_plan` when it ends its turn in plain text before a plan was accepted, a plan call cut off at the output-token limit is retried with a more concise plan, and a response carrying only unparseable tool calls is retried with a single valid call — at most twice in a row, after which planning fails with the underlying cause. **[adapted]** Apply SKILL.md Step 3's "Recover incomplete turns" rule to the plan record: a truncated or unparseable record is not a validation attempt, and prose is not a plan.
+
 Payload shape (upstream native `PlanSchema`, plus the host-only optional boolean `deferUnplannedClaimIssues` adapted here; no other keys are accepted):
 
 ```json

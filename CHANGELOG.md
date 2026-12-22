@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Upstream sync: bump pin `b7027e3` → `c25e4ad` (upstream v0.10.0); reviewed all 27 commits and 96 changed files, with runtime-only changes documented in UPSTREAM.md.
+- Adopt OKF v0.3: accept date-only and case-insensitive RFC 3339 timestamps, keep unrecognized `status` values as not current, normalize a scalar `tags` value or single `sources` mapping to a list, preserve root `index.md` front matter on update while declaring `okf_version: "0.3"`, and flag non-current pages in Q&A (#1206).
+- Collapse every hyphen run in degraded-Mermaid repair comments (#1244), and treat `ENOENT` or a missing parent directory as already absent when restoring or deleting pages (#1112).
+- Retry truncated or unparseable plan/page payloads at most twice before failing planning or the page attempt, and do not end planning in prose before a plan is accepted (#1219/#1241).
+- Push from the GitLab CI recipe through an ephemeral credential helper instead of a token-bearing URL (#600), and apply the same helper to the Bitbucket recipe.
 - Refresh the repository wiki to distinguish managed OpenWiki setup from repository conventions and document changelog credit and commit trailer rules.
 
 ## 0.9.0 (2026-11-08)
