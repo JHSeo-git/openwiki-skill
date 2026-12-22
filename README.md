@@ -10,7 +10,7 @@
 
 </div>
 
-Write, maintain, and answer from OpenWiki wikis — repository documentation in `openwiki/` and a personal knowledge wiki in `~/.openwiki/wiki` — a port of [langchain-ai/openwiki](https://github.com/langchain-ai/openwiki) v0.9.0 for coding agents like Claude Code and Codex.
+Write, maintain, and answer from OpenWiki wikis — repository documentation in `openwiki/` and a personal knowledge wiki in `~/.openwiki/wiki` — a port of [langchain-ai/openwiki](https://github.com/langchain-ai/openwiki) v0.11.0 for coding agents like Claude Code and Codex.
 
 The upstream CLI drives an LLM through provider APIs. This port drops that plumbing: your coding agent already *is* the LLM, with filesystem and git tools attached, so it executes the same workflow directly — the upstream system prompts are reproduced verbatim inside the skills, with harness differences marked `[adapted]`. No API key, no runtime, no configuration.
 
@@ -52,6 +52,8 @@ The first run initializes `openwiki/`: a `quickstart.md` entrypoint with a task-
 
 - "Update the wiki" → a planner scopes the work from the git range since the last documented commit plus any page whose cited evidence moved, then one worker per page revises it; no-ops cleanly (early git check + evidence preflight) when nothing relevant changed.
 - "Document only src/auth.ts" → a scoped update preserves unrelated page framing and architecture, revising requested coverage and affected links/navigation; quickstart is included only when requested or its routing changes. A deliberately focused update can defer unrelated evidence repairs; the run stays interrupted until a later full update reconciles that debt. Language rewrites and deterministic finalization still apply.
+- "Initialize the wiki in docs/" → uses `docs/` instead of `openwiki/` and records it in `.openwiki.json` at the repository root; commit that file, and later runs follow it. A directory holding files OpenWiki does not manage is refused. This does not move a wiki: an existing `openwiki/` stays where it is, and you remove it yourself.
+- "Rebuild the wiki but keep the page paths" → regenerates every page in place. Paths are kept automatically when the source, the brief, and the request are unchanged; set `OPENWIKI_PRESERVE_LAYOUT` to `true` or `false` to decide it yourself.
 - "Migrate the wiki to OKF" → just run an update: every run starts by normalizing non-compliant pages (minimal `type`/`title` front matter flagged `openwiki_generated: true`, bodies untouched), then enriches the flagged pages it works on.
 - "Switch the wiki to Korean" → an update that queues every existing page for a rewrite in the new language (front matter titles/descriptions included, code identifiers untouched), localizes index headings, and persists the language so later runs keep writing in it.
 - "Fold our LangSmith traces into the wiki" → a repo update run following [`references/runtime-evidence.md`](skills/openwiki/references/runtime-evidence.md): anomaly-weighted trace sampling synthesized into a `runtime-behavior.md` page plus the code pages it concerns.
@@ -77,7 +79,7 @@ This is a read boundary: ignored paths are never read, scanned, or reproduced in
 
 ## Upstream
 
-The current sync targets upstream v0.9.0, including v0.8.0. Update planning gains bounded recent commit messages per readable page baseline as research hints; current source remains the evidence, and active `.openwikiignore` rules suppress message collection. Deliberately focused updates can defer unrelated stale evidence pages without clearing their sources or verification metadata: the run remains interrupted and retains its prior checkpoint until the debt is reconciled. Language rewrites remain mandatory. Shared-baseline checks are reused within a run. Native MCP response caps, Mistral provider support, and visualizer page-fragment routing remain upstream-owned.
+The current sync targets upstream v0.11.0, including v0.10.0. A repository can keep its wiki outside `openwiki/` through `.openwiki.json`, page paths stay put when nothing that shapes them changed, links are written from the repository root and converted to relative ones at the end, and every submitted Claim cites line ranges. Pages follow OKF v0.3. Native MCP tools, model-call budgets, and provider changes remain upstream-owned.
 
 Upstream 0.6.0 can run native page workers in parallel. This port follows upstream's host-agent skill, which still processes one page at a time, with quickstart last. It does not implement the native worker pool, MCP server, or `openwiki link` registry. The personal-mode shell restriction is a skill rule here; unattended hosts should also disable shell tools. Existing CLI-only personal sources need a read-only connector.
 

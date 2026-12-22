@@ -1,6 +1,6 @@
 # Automation — scheduled wiki updates
 
-Ways to keep `openwiki/` (and the personal wiki, §5) fresh automatically. Keyless (subscription-auth) options first — they match this port's "no API key" premise; CI needs a credential.
+Ways to keep `openwiki/` (and the personal wiki, §5) fresh automatically. If the repository's `.openwiki.json` selects another wiki directory (upstream 0.11.0, #994), use that directory wherever this file says `openwiki/`: in the §2 permissions, and as the `WIKI_DIR` value in each CI recipe. Keyless (subscription-auth) options first — they match this port's "no API key" premise; CI needs a credential.
 
 ## 1. Keyless — subscription auth (recommended)
 
@@ -38,6 +38,7 @@ Safer than `--dangerously-skip-permissions` on your own machine. Add to the **ta
       "Bash(shasum:*)",
       "Bash(sha256sum:*)",
       "Bash(date:*)",
+      "Bash(printenv OPENWIKI_PRESERVE_LAYOUT)",
       "Bash(head:*)",
       "Bash(sed:*)",
       "Bash(cut:*)",
@@ -58,7 +59,7 @@ Read/Glob/Grep are already read-only, the git commands above are read-only, and 
 
 ## 3. CI with an API credential
 
-CI runners have no subscription login. Set `ANTHROPIC_API_KEY` (API billing) or `CLAUDE_CODE_OAUTH_TOKEN` (subscription; generate with `claude setup-token`) as a CI secret. The skills are cloned into the workspace at `.claude/skills/` (`openwiki` plus its `mermaid-diagrams` companion); the PR/MR steps only add `openwiki/` and the root instruction files, so the clone is never committed.
+CI runners have no subscription login. Set `ANTHROPIC_API_KEY` (API billing) or `CLAUDE_CODE_OAUTH_TOKEN` (subscription; generate with `claude setup-token`) as a CI secret. The recipes install the skills into the runner's `~/.claude/skills/` (`openwiki` plus its `mermaid-diagrams` companion), not into the checkout: untracked files there would count as source changes and defeat both the early no-op exit and the automatic page-layout lock (SKILL.md Step 1).
 
 ### GitHub Actions
 
@@ -87,6 +88,9 @@ jobs:
     # dispatch remains available for intentional runs and testing.
     if: github.event_name == 'workflow_dispatch' || github.repository == 'OWNER/REPO' || vars.OPENWIKI_ENABLE_SCHEDULED_UPDATE == 'true'
     runs-on: ubuntu-latest
+    env:
+      # The wikiDirectory from .openwiki.json, or openwiki when there is none.
+      WIKI_DIR: openwiki
     steps:
       - name: Check out repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -106,9 +110,9 @@ jobs:
         run: |
           npm install --global @anthropic-ai/claude-code
           git clone --depth 1 https://github.com/JHSeo-git/openwiki-skill /tmp/openwiki-skill
-          mkdir -p .claude/skills
-          cp -R /tmp/openwiki-skill/skills/openwiki .claude/skills/openwiki
-          cp -R /tmp/openwiki-skill/skills/mermaid-diagrams .claude/skills/mermaid-diagrams
+          mkdir -p ~/.claude/skills
+          cp -R /tmp/openwiki-skill/skills/openwiki ~/.claude/skills/openwiki
+          cp -R /tmp/openwiki-skill/skills/mermaid-diagrams ~/.claude/skills/mermaid-diagrams
 
       - name: Run openwiki update
         id: openwiki
@@ -127,16 +131,20 @@ jobs:
         # This skill never writes .run.json, but a native `openwiki` run in the
         # same repository would; it is transient and must never be committed.
         if: ${{ !cancelled() }}
-        run: rm -f -- openwiki/.run.json
+        run: rm -f -- "$WIKI_DIR/.run.json"
 
       - name: List OpenWiki update paths
         id: paths
         if: ${{ !cancelled() }}
         # Missing CLAUDE.md must not make staging the whole update fail.
         run: |
-          paths=openwiki,AGENTS.md
-          if [ -e CLAUDE.md ]; then paths="$paths,CLAUDE.md"; fi
-          echo "list=$paths" >> "$GITHUB_OUTPUT"
+          delimiter="openwiki_paths_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          {
+            echo "list<<$delimiter"
+            printf '%s\n' "$WIKI_DIR" AGENTS.md
+            if [ -e CLAUDE.md ]; then printf '%s\n' CLAUDE.md; fi
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create OpenWiki update pull request
         id: create-pr
@@ -167,7 +175,7 @@ jobs:
 
 **Why the workflow publishes a failed run's output** (ported from upstream 0.5.0, #720). Until 0.4.3 a failed run produced no PR, so an update that died on page nine of twelve threw away eight good pages and the next scheduled run started over from the same place — usually failing at the same page. Now the PR is opened either way, the body says which it was, and merging it makes the finished pages the next run's baseline. `continue-on-error` plus a final `exit 1` keeps the job's status honest: the PR exists *and* the run is still red.
 
-Two caveats. The first is not really specific to this port: `claude -p` exits non-zero only on a hard failure (crash, rate limit, timeout) — a page this skill *skips* per SKILL.md Step 4 is a normal exit, so `steps.openwiki.outcome` will say `success`. Upstream's CLI does the same, exiting 0 for any run that finalized, skipped pages included. The signal for that case is inside the wiki: SKILL.md Step 6 writes `status: "interrupted"` with a rewound `gitHead` in `openwiki/.last-update.json`, and the next run reads it and does not skip. Check that file, not the job status, to tell a complete update from a partial one. Second, upstream's per-page baseline lives in `openwiki/.page-manifest.json`, which this port reads but never writes (SKILL.md Step 1) — the `add-paths: openwiki` above still commits one if a native run created it, which is what you want.
+Two caveats. The first is not really specific to this port: `claude -p` exits non-zero only on a hard failure (crash, rate limit, timeout) — a page this skill *skips* per SKILL.md Step 4 is a normal exit, so `steps.openwiki.outcome` will say `success`. Upstream's CLI does the same, exiting 0 for any run that finalized, skipped pages included. The signal for that case is inside the wiki: SKILL.md Step 6 writes `status: "interrupted"` with a rewound `gitHead` in `openwiki/.last-update.json`, and the next run reads it and does not skip. Check that file, not the job status, to tell a complete update from a partial one. Second, upstream's per-page baseline lives in `openwiki/.page-manifest.json`, which this port reads but never writes (SKILL.md Step 1) — the wiki path in `add-paths` above still commits one if a native run created it, which is what you want.
 
 ### GitHub Actions with auto-merge
 
@@ -206,6 +214,9 @@ jobs:
     # arm a daily job that auto-merges into its default branch.
     if: github.event_name == 'workflow_dispatch' || github.repository == 'OWNER/REPO' || vars.OPENWIKI_ENABLE_SCHEDULED_UPDATE == 'true'
     runs-on: ubuntu-latest
+    env:
+      # The wikiDirectory from .openwiki.json, or openwiki when there is none.
+      WIKI_DIR: openwiki
     steps:
       - name: Check out repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -222,9 +233,9 @@ jobs:
         run: |
           npm install --global @anthropic-ai/claude-code
           git clone --depth 1 https://github.com/JHSeo-git/openwiki-skill /tmp/openwiki-skill
-          mkdir -p .claude/skills
-          cp -R /tmp/openwiki-skill/skills/openwiki .claude/skills/openwiki
-          cp -R /tmp/openwiki-skill/skills/mermaid-diagrams .claude/skills/mermaid-diagrams
+          mkdir -p ~/.claude/skills
+          cp -R /tmp/openwiki-skill/skills/openwiki ~/.claude/skills/openwiki
+          cp -R /tmp/openwiki-skill/skills/mermaid-diagrams ~/.claude/skills/mermaid-diagrams
 
       - name: Run openwiki update
         id: openwiki
@@ -237,7 +248,7 @@ jobs:
 
       - name: Remove transient OpenWiki run state
         if: ${{ !cancelled() }}
-        run: rm -f -- openwiki/.run.json
+        run: rm -f -- "$WIKI_DIR/.run.json"
 
       - name: Check whether the update completed
         id: completeness
@@ -249,8 +260,8 @@ jobs:
         # prove. (jq is preinstalled on GitHub-hosted runners.)
         run: |
           wiki_status=missing
-          if [ -f openwiki/.last-update.json ]; then
-            wiki_status=$(jq -r 'if .status == "interrupted" then "interrupted" else "complete" end' openwiki/.last-update.json 2>/dev/null || echo unreadable)
+          if [ -f "$WIKI_DIR/.last-update.json" ]; then
+            wiki_status=$(jq -r 'if .status == "interrupted" then "interrupted" else "complete" end' "./$WIKI_DIR/.last-update.json" 2>/dev/null || echo unreadable)
           fi
           echo "status=${wiki_status}" >> "$GITHUB_OUTPUT"
 
@@ -259,9 +270,13 @@ jobs:
         if: ${{ !cancelled() }}
         # Missing CLAUDE.md must not make staging the whole update fail.
         run: |
-          paths=openwiki,AGENTS.md
-          if [ -e CLAUDE.md ]; then paths="$paths,CLAUDE.md"; fi
-          echo "list=$paths" >> "$GITHUB_OUTPUT"
+          delimiter="openwiki_paths_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          {
+            echo "list<<$delimiter"
+            printf '%s\n' "$WIKI_DIR" AGENTS.md
+            if [ -e CLAUDE.md ]; then printf '%s\n' CLAUDE.md; fi
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create OpenWiki update pull request
         id: create-pr
@@ -329,13 +344,15 @@ openwiki_update:
     # documented; GitLab's default shallow clone hides that commit and the
     # update runs against an empty change summary.
     GIT_DEPTH: "0"
+    # The wikiDirectory from .openwiki.json, or openwiki when there is none.
+    WIKI_DIR: openwiki
   before_script:
     - apt-get update && apt-get install -y git curl
     - npm install --global @anthropic-ai/claude-code
     - git clone --depth 1 https://github.com/JHSeo-git/openwiki-skill /tmp/openwiki-skill
-    - mkdir -p .claude/skills
-    - cp -R /tmp/openwiki-skill/skills/openwiki .claude/skills/openwiki
-    - cp -R /tmp/openwiki-skill/skills/mermaid-diagrams .claude/skills/mermaid-diagrams
+    - mkdir -p ~/.claude/skills
+    - cp -R /tmp/openwiki-skill/skills/openwiki ~/.claude/skills/openwiki
+    - cp -R /tmp/openwiki-skill/skills/mermaid-diagrams ~/.claude/skills/mermaid-diagrams
     - git config user.name "${GITLAB_USER_NAME:-OpenWiki Bot}"
     - git config user.email "${GITLAB_USER_EMAIL:-openwiki@example.com}"
   script:
@@ -347,14 +364,14 @@ openwiki_update:
       OPENWIKI_EXIT=$?
       set -e
       # Transient native-CLI run state must never be committed.
-      rm -f -- openwiki/.run.json
-      if [ -z "$(git status --porcelain -- openwiki AGENTS.md CLAUDE.md)" ]; then
+      rm -f -- "$WIKI_DIR/.run.json"
+      if [ -z "$(git status --porcelain -- "$WIKI_DIR" AGENTS.md CLAUDE.md)" ]; then
         echo "OpenWiki produced no changes."
         exit "$OPENWIKI_EXIT"
       fi
       OPENWIKI_BRANCH="openwiki/update-${CI_PIPELINE_ID}"
       git checkout -b "$OPENWIKI_BRANCH"
-      git add -- openwiki AGENTS.md
+      git add -- "$WIKI_DIR" AGENTS.md
       if [ -e CLAUDE.md ]; then git add -- CLAUDE.md; fi
       git commit -m "docs: update OpenWiki"
       # Configure OPENWIKI_GITLAB_TOKEN as a protected, masked CI/CD variable.
@@ -409,26 +426,28 @@ pipelines:
             - apt-get update && apt-get install -y git curl
             - npm install --global @anthropic-ai/claude-code
             - git clone --depth 1 https://github.com/JHSeo-git/openwiki-skill /tmp/openwiki-skill
-            - mkdir -p .claude/skills
-            - cp -R /tmp/openwiki-skill/skills/openwiki .claude/skills/openwiki
-            - cp -R /tmp/openwiki-skill/skills/mermaid-diagrams .claude/skills/mermaid-diagrams
+            - mkdir -p ~/.claude/skills
+            - cp -R /tmp/openwiki-skill/skills/openwiki ~/.claude/skills/openwiki
+            - cp -R /tmp/openwiki-skill/skills/mermaid-diagrams ~/.claude/skills/mermaid-diagrams
             - git config user.name "${BITBUCKET_USER_NAME:-OpenWiki Bot}"
             - git config user.email "${BITBUCKET_USER_EMAIL:-openwiki@example.com}"
             # One block so the captured exit code survives.
             - |
+              # The wikiDirectory from .openwiki.json, or openwiki when there is none.
+              WIKI_DIR='openwiki'
               set +e
               claude --dangerously-skip-permissions -p "Use the openwiki skill to update this repository's wiki. If it reports the wiki is already current, change nothing."
               OPENWIKI_EXIT=$?
               set -e
               # Transient native-CLI run state must never be committed.
-              rm -f -- openwiki/.run.json
-              if [ -z "$(git status --porcelain -- openwiki AGENTS.md CLAUDE.md)" ]; then
+              rm -f -- "$WIKI_DIR/.run.json"
+              if [ -z "$(git status --porcelain -- "$WIKI_DIR" AGENTS.md CLAUDE.md)" ]; then
                 echo "OpenWiki produced no changes."
                 exit "$OPENWIKI_EXIT"
               fi
               OPENWIKI_BRANCH="openwiki/update-${BITBUCKET_BUILD_NUMBER}"
               git checkout -b "$OPENWIKI_BRANCH"
-              git add -- openwiki AGENTS.md
+              git add -- "$WIKI_DIR" AGENTS.md
               if [ -e CLAUDE.md ]; then git add -- CLAUDE.md; fi
               git commit -m "docs: update OpenWiki"
               # Keep tracing disabled while the temporary helper can read the token,

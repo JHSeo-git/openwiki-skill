@@ -19,7 +19,7 @@ Run the equivalent of this argument list from the repository root, substituting 
 git --no-pager log -z --no-merges --no-show-signature --max-count=20 --format=%H%n%s%n%b <baseline>..HEAD -- . :(exclude)openwiki
 ```
 
-This is an argv representation, not a shell command to paste unquoted: quote the `:(exclude)openwiki` pathspec when using a shell. Only commits touching paths outside `openwiki/` are included. Merge commits are omitted, but commits from merged branches remain eligible. Keep Git’s newest-first ordering; messages are hints, not evidence that the claimed behavior exists.
+This is an argv representation, not a shell command to paste unquoted: quote the `:(exclude)openwiki` pathspec when using a shell. `openwiki` is the resolved wiki directory here too, for example `:(exclude)docs` (upstream 0.11.0, #994). Only commits touching paths outside `openwiki/` are included. Merge commits are omitted, but commits from merged branches remain eligible. Keep Git’s newest-first ordering; messages are hints, not evidence that the claimed behavior exists.
 
 Parse NUL-terminated records, splitting each record at its first two newlines into full SHA, subject, and the remaining multiline body. Validate SHA as 40 or 64 lowercase hexadecimal characters; discard malformed records. Bound captured output to 4 MiB; an overflow counts as a failed lookup.
 

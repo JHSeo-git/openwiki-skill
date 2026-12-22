@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Upstream sync: bump pin `c25e4ad` → `777fd9f` (upstream v0.11.0, including v0.10.1); reviewed all 33 commits and 147 changed files, with runtime-only changes documented in UPSTREAM.md.
+- Support a custom repository wiki directory through `.openwiki.json`, and refuse to initialize over a directory OpenWiki does not manage, including the default `openwiki/` (#994).
+- Keep existing page paths when the source, brief, and request are unchanged, or when `OPENWIKI_PRESERVE_LAYOUT=true` (#1256).
+- Write page links from the repository root and convert them to relative links during finalization (#1267), and flag links that climb above the repository or personal wiki root (#1265).
+- Require line ranges for every new or revised Claim's evidence (#1268).
+- Draft pages early from their seed paths, check unread seed paths once before submission (#1266), and resume empty page replies (#1250).
+- Treat an unfinished init as no baseline, so a later update reviews every page and adds missing ones instead of reporting the wiki complete.
+- Restore skipped pages after the last finalization pass, and keep a page's earlier evidence sources when a focused update adds Claims.
+- Install the skills outside the checkout in CI recipes, so unchanged repositories can exit early.
+- Set the wiki directory once per CI recipe with `WIKI_DIR`, and pass GitHub `add-paths` one per line (#994).
+- Retry Windows metadata renames that fail with `EPERM` or `EBUSY` (#1260).
 - Upstream sync: bump pin `b7027e3` → `c25e4ad` (upstream v0.10.0); reviewed all 27 commits and 96 changed files, with runtime-only changes documented in UPSTREAM.md.
 - Adopt OKF v0.3: accept date-only and case-insensitive RFC 3339 timestamps, keep unrecognized `status` values as not current, normalize a scalar `tags` value or single `sources` mapping to a list, preserve root `index.md` front matter on update while declaring `okf_version: "0.3"`, and flag non-current pages in Q&A (#1206).
 - Collapse every hyphen run in degraded-Mermaid repair comments (#1244), and treat `ENOENT` or a missing parent directory as already absent when restoring or deleting pages (#1112).

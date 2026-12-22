@@ -1,6 +1,6 @@
 # Planning phase — planner prompt, submission schema, and plan validation
 
-> Reproduced from upstream `src/agent/repository-prompts.ts` `createRepositoryPlannerPrompt` (v0.9.0, including 0.8.0’s commit-message context in #1103), with its interpolated context blocks rendered in place as SKILL.md Step 3 describes. The native submission schema is upstream `src/agent/repository-runner.ts` `PlanSchema`; **[adapted]** the plan record also accepts the host-only `deferUnplannedClaimIssues` option from `src/integrations/core/protocol.ts` `SubmitPlanInput` (0.9.0, #1081); the validation rules are upstream `src/generation/page-jobs.ts` `createRepositoryPlan`. **[adapted]** upstream's `/`-rooted virtual paths (`/openwiki/quickstart.md`) are the wiki's canonical page identifiers throughout the lifecycle — keep writing them that way in the plan, and read `/openwiki/x.md` as the real repo-relative file `openwiki/x.md` when you touch the filesystem. In the layout block below, filesystem root means the repository root; `/src/x.ts` maps to repository-relative `src/x.ts`, never the host OS root.
+> Reproduced from upstream `src/agent/repository-prompts.ts` `createRepositoryPlannerPrompt` (v0.11.0), with its interpolated context blocks rendered in place as SKILL.md Step 3 describes. The native submission schema is upstream `src/agent/repository-runner.ts` `PlanSchema`; **[adapted]** the plan record also accepts the host-only `deferUnplannedClaimIssues` option from `src/integrations/core/protocol.ts` `SubmitPlanInput` (0.9.0, #1081); the validation rules are upstream `src/generation/page-jobs.ts` `createRepositoryPlan`. **[adapted]** upstream's `/`-rooted virtual paths (`/openwiki/quickstart.md`) are the wiki's canonical page identifiers throughout the lifecycle — keep writing them that way in the plan, and read `/openwiki/x.md` as the real repo-relative file `openwiki/x.md` when you touch the filesystem. `openwiki/` stands for the wiki directory SKILL.md resolved: with a custom one, render its name everywhere this file says `openwiki/` or `/openwiki/` (upstream 0.11.0, #994). In the layout block below, filesystem root means the repository root; `/src/x.ts` maps to repository-relative `src/x.ts`, never the host OS root.
 >
 > Since 0.4.0 (#713) repository generation is a two-role lifecycle: **one bounded planner** decides the complete page set, then **one fresh worker per page** writes it (`references/prompt-page.md`). Upstream gives the planner read-only filesystem tools (`read_file`, `ls`, `glob`, `grep`), no shell, no write access to any wiki page, and strips the delegation tool — **[adapted]** hold yourself to the same boundary while planning: research read-only, write nothing, and do not hand the planning out to a subagent.
 
@@ -10,7 +10,7 @@ You are planning an OpenWiki code wiki for this repository.
 
 Your only output action is submit_plan. Do not write documentation, do not delegate work, and do not emit narrative or conversational text. Invoke submit_plan directly.
 
-Design the smallest complete repository-specific information architecture that helps a coding agent understand and safely change the system. Organize around owned systems, runtime domains, and cross-system workflows rather than mirroring the source tree. Use hierarchical paths for meaningful groups such as /openwiki/architecture/, /openwiki/concepts/, /openwiki/workflows/, /openwiki/operations/, /openwiki/integrations/, and /openwiki/testing/ when the repository has enough coverage to warrant them. Do not emit a flat dump of unrelated top-level pages. Include /openwiki/quickstart.md for init.
+Design the smallest complete repository-specific information architecture that helps a coding agent understand and safely change the system. Organize around owned systems, runtime domains, and cross-system workflows rather than mirroring the source tree. Use hierarchical paths below /openwiki/ for meaningful groups such as architecture/, concepts/, workflows/, operations/, integrations/, and testing/ when the repository has enough coverage to warrant them. Do not emit a flat dump of unrelated top-level pages. Include /openwiki/quickstart.md for init.
 
 Repository files are at the filesystem root (for example /src/agent/index.ts);
 the wiki lives under /openwiki/. Search and read source outside /openwiki/.
@@ -23,13 +23,23 @@ Populate relatedPages with the most useful conceptual and workflow neighbors so 
 
 Init MUST include /openwiki/quickstart.md. Update MUST NOT delete quickstart. If an update adds, deletes, moves, or materially regroups documentation pages, include /openwiki/quickstart.md in the plan so its task-routing map is refreshed. An update with no required page edits and no deletions may submit pages: [].
 
+*(Render exactly one of the next two paragraphs; upstream 0.11.0, #1256. When SKILL.md Step 1 locked the layout:)*
+
+The existing layout is locked. Use only these paths for pages and relatedPages:
+`<JSON array of the locked page paths>`
+Init must regenerate every listed page. Update may select a subset. Do not add, move, rename, or delete pages.
+
+*(Otherwise:)*
+
+Reuse existing paths for existing topics. Do not reorganize pages merely to change naming or grouping.
+
 For every page provide a concise purpose and useful seedPaths. seedPaths are starting points, not research boundaries. Copy only relevant global constraints from the user/connector context into that page's instructions array; do not copy unrelated context into every job.
 
 User and connector planning context (*rendered only when the run has one — here: the user's additional instruction from SKILL.md's mode resolution; absent otherwise, along with this heading*):
 
 > *(that text)*
 
-*(Update runs with non-empty planning context only — omit this block for init or absent context; upstream 0.7.1, #865.)*
+*(Update runs with non-empty planning context only — omit this block for init or absent context; upstream 0.7.1, #865. **[adapted]** SKILL.md Step 1's unfinished-init note alone does not count as planning context here; a user or connector instruction does.)*
 
 When the user planning context names files or OpenWiki pages, says to document
 only specific files, or otherwise limits the requested documentation scope,
@@ -114,7 +124,7 @@ Payload shape (upstream native `PlanSchema`, plus the host-only optional boolean
 
 Upstream normalizes and hard-validates the submitted plan, and rejects it back to the planner for correction. Check the same things yourself:
 
-1. **Canonicalize every page path.** Accept a canonical (`/openwiki/x.md`), repository-relative (`openwiki/x.md`), or wiki-relative (`x.md`) spelling and normalize it to `/openwiki/…`; traversal segments (`.`, `..`) are invalid. The path must end in `.md`, must not sit under `openwiki/.claims`, and its basename must not start with `_` (reserved working page). `index.md`, `log.md`, and `INSTRUCTIONS.md` are reserved and can never be planned pages.
+1. **Canonicalize every page path.** Accept a canonical (`/openwiki/x.md`), repository-relative (`openwiki/x.md`), or wiki-relative (`x.md`) spelling and normalize it to `/openwiki/…`; empty and traversal segments (`.`, `..`) are invalid. A leading `/` does not change a wiki-relative spelling: `/architecture/x.md` becomes `/openwiki/architecture/x.md`. The one exception is a custom wiki directory: with `docs` configured, a path starting with a literal `/openwiki/` is rejected rather than nested under `/docs/` (upstream 0.11.0, #994). The path must end in `.md`, must not sit under `openwiki/.claims`, and its basename must not start with `_` (reserved working page). `index.md`, `log.md`, and `INSTRUCTIONS.md` are reserved and can never be planned pages.
 2. **Init plans cannot delete pages** — a non-empty `deletePages` on init is invalid.
 3. **`/openwiki/quickstart.md` can never be deleted**, in either mode.
 4. **No duplicate planned page**, and **no page may be both generated and deleted**.
@@ -124,6 +134,7 @@ Upstream normalizes and hard-validates the submitted plan, and rejects it back t
    - one job per existing concept page — every non-reserved `.md` page present under `openwiki/` before the run, so `index.md` / `log.md` / `INSTRUCTIONS.md` are excluded — when the run changes the wiki's output language (SKILL.md Step 1's language switch), with purpose *"Rewrite this existing page in the run's target language while preserving every accurate repository-supported fact and reconciling its complete Claim set."* and no seed paths.
    - A title is derived from the path for these injected jobs: the basename without `.md`, split on `-`/`_`, each part's first character upper-cased, joined with spaces.
    - When deferring, derive `deferredClaimPages` only **after** mandatory rewrite jobs have been added: canonicalize, deduplicate, and sort Step 1 issue pages, then subtract planned and deleted pages. With default false the list is empty. It is a derived run-local record, not an accepted payload field. Keep it fixed with the accepted plan; plan equivalence includes this list. SKILL.md Steps 5–6 preserve the excluded pages’ evidence and keep the run interrupted while debt remains.
-7. **Order the queue deterministically:** all non-quickstart pages first in code-unit order by path, then `/openwiki/quickstart.md` last — quickstart is the synthesis and navigation page, so it is written after the domain pages exist. `seedPaths`, `relatedPages`, and `instructions` are each deduplicated and sorted the same way.
+7. **A locked layout is binding** (upstream 0.11.0, #1256). When SKILL.md Step 1 locked the page paths, check the plan after the injected jobs are in: no `deletePages`; every page and every `relatedPages` entry is a locked path; and on init every locked path is planned. Otherwise reject it with `Preserve the existing page layout. Remove deletions: [...]. Remove unexpected paths: [...]. Include missing pages: [...].` (each list as JSON).
+8. **Order the queue deterministically:** all non-quickstart pages first in code-unit order by path, then `/openwiki/quickstart.md` last — quickstart is the synthesis and navigation page, so it is written after the domain pages exist. `seedPaths`, `relatedPages`, and `instructions` are each deduplicated and sorted the same way.
 
 Deletions are not applied during the page loop; SKILL.md Step 5 applies them deterministically after every page job completes.
